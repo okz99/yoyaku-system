@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>物理療法管理システム</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="favi2.jpg" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.17.0/xlsx.full.min.js"></script>
+  <style>
+    :root{
+      --bg:#f7f9fc;--card:#ffffff;--muted:#6b7280;--muted-2:#9aa3b2;--fg:#111827;
+      --border:#e5e7eb;--line:#eef1f5;--primary:#0f5bff;--primary-2:#0b49cc;
+      --accent:orange;--header:#0f5bff;--btn:#0f172a;--btn-bg:#f3f4f6;--btn-bg-h:#e5e7eb;
+      --entry:#f9fafb;--shadow:0 1px 2px rgba(0,0,0,.05),0 4px 12px rgba(0,0,0,.06);
+    }
+    *{box-sizing:border-box} html,body{height:100%}
+    body{margin:0;padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,"ヒラギノ角ゴ ProN",Meiryo,sans-serif}
+
+    /* 上段：患者入力カード */
+    #patient-info-container{width:100%}
+    #patient-info{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+    .input-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;width:100%}
+    #data-load-row{justify-content:space-between}
+    label,strong,.menu-label,.body-label{white-space:nowrap}
+    input[type="text"]{height:36px;padding:0 10px;border:1px solid var(--border);border-radius:10px;background:#fff;outline:none}
+    input[type="text"]:focus-visible{border-color:var(--primary);box-shadow:0 0 0 3px rgba(15,91,255,.15)}
+    #patient-id-input,#rehab-start-time,#pt-ot-input,#memo-input{width:110px}
+    #name-input{width:250px}
+    #memo-input{width:225px}
+    #patient-id-input,#name-input{font-size:1.1em}
+    input[type="radio"]{accent-color:var(--primary)}
+
+    /* 2段目：ファイル表示 */
+    #file-name-display{display:flex;gap:14px;align-items:center;margin-left:6px;color:var(--muted)}
+    #reservations-file-name,#patients-file-name{color:var(--btn)}
+
+    /* 中段：並べ替え＆チェック */
+    #sort-and-checkbox-container{display:flex;align-items:center;gap:10px}
+
+    /* テーブル群（レイアウトそのまま） */
+    .therapy-tables-container{flex:1;display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;margin-top:6px}
+    .therapy-table{flex:1;min-width:150px;background:var(--card);border:1px solid var(--border);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+    .therapy-table-header{
+      background:linear-gradient(180deg,#3a6073,#16222a);color:#fff;padding:10px 8px;
+      text-align:center;position:sticky;top:0;z-index:1;font-weight:600;letter-spacing:.04em;
+      font-size:16px;
+    }
+    .therapy-table button{width:100%;border:0;border-bottom:1px solid var(--line);background:#f8fafc;cursor:pointer;font-size:18px;padding:10px 10}
+    .therapy-table button:hover{background:#eef2f7}
+    .therapy-table-content{overflow-y:auto;flex:1}
+
+    /* エントリ */
+    .patient-entry{
+      position:relative;background:var(--entry);border:1px solid var(--line);border-radius:8px;
+      margin:4px 4px 2px;padding:10px 10px 12px;box-shadow: 0 2px 4px rgba(0,0,0,0.1), 0 6px 16px rgba(0,0,0,0.1);cursor:grab;user-select:none;
+      will-change:transform;
+    }
+    .patient-entry:active{cursor:grabbing}
+    .patient-entry.dragging{opacity:.6;outline:4px dashed var(--primary);outline-offset:-2px}
+
+    .memo-div{font-size:11px;line-height:1.2;margin-top:2px}
+    .patient-entry.selected{box-shadow:0 0 0 2px var(--accent) inset}
+    .patient-entry .patient-name{font-weight: 1.25em !important}
+    .time-stamp{display:block;position:static;margin-bottom:1px;font-size:11px;line-height:.8;color:var(--muted-2)}
+    .completed-check{position:absolute;top:8px;right:10px;font-size:12px;color:var(--muted)}
+    .red-bold{font-weight:700;color:#dc2626}.blue-bold{font-weight:700;color:#1d4ed8}
+
+    /* メニュー */
+    .context-menu{display:none;position:absolute;z-index:1000;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);width:200px;overflow:hidden;font-size:14px}
+    .context-menu ul{margin:0;padding:6px 0;list-style:none}
+    .context-menu li{padding:8px 10px;line-height:1.2;cursor:pointer}
+    .context-menu li:hover{background:#f3f4f6}
+    .menu-separator{border-top:1px solid var(--border);margin:4px 0}
+
+    /* ボタン類（統一トーン） */
+    button{height:34px;padding:0 12px;border:1px solid var(--border);border-radius:10px;background:var(--btn-bg);color:var(--btn);cursor:pointer}
+    button:hover{background:var(--btn-bg-h)}
+    #sort-button{font-size:14px;width:150px;border-color:gray}
+    #toggle-save-load-button{height:28px}
+    #save-load-container{display:none;flex-direction:column;gap:6px}
+    #save-load-buttons{display:flex;gap:10px;align-items:center}
+    #error-message{display:none;color:#dc2626;font-weight:700}
+
+    @media (max-width:1200px){.therapy-table{min-width:120px}}
+    @media (max-width:800px){.therapy-table{min-width:100px}#name-input{width:200px}#memo-input{width:180px}}
+    @media (max-width:500px){.therapy-tables-container{flex-direction:column;overflow-x:visible}.therapy-table{width:100%;min-width:unset}}
+
+    /* 指定：3行目（物療：先/後…）は非表示、名前は太字にしない */
+    #patient-info .input-row:nth-of-type(3){display:none!important;}
+    .patient-entry .patient-name{font-weight:400!important;}
+  </style>
+</head>
+<body ondragover="handleDragOver(event)" ondrop="handleDrop(event)">
+  <div id="patient-info-container">
+    <div id="patient-info">
+      <div class="input-row">
+        <label for="patient-id-input"><strong>患者ID:</strong></label>
+        <input id="patient-id-input" type="text" placeholder="患者ID" tabindex="1" onkeypress="handleIDInput(event)">
+        <label for="name-input"><strong>名前:</strong></label>
+        <input id="name-input" type="text" placeholder="名前" tabindex="2">
+        <label for="rehab-start-time"><strong>リハビリ開始時間:</strong></label>
+        <input id="rehab-start-time" type="text" placeholder="開始時間" tabindex="3">
+        <label for="pt-ot-input"><strong>担当:</strong></label>
+        <input id="pt-ot-input" type="text" placeholder="担当" tabindex="4">
+        <input id="gender-input" type="hidden">
+      </div>
+      <div class="input-row">
+        <div class="menu-label"><strong>物療項目：</strong></div><div id="menu-display" class="menu-text"></div>
+        <div class="body-label"><strong>　　物療部位：</strong></div><div id="body-display" class="body-text"></div>
+      </div>
+      <div class="input-row">
+        <strong>物療：</strong>
+        <label><input type="radio" name="therapy-option" value="先" tabindex="5" checked>先</label>
+        <label><input type="radio" name="therapy-option" value="後" tabindex="6">後</label>
+        <label><input type="radio" name="therapy-option" value="物療のみ" tabindex="7">物療のみ</label>
+        <label><input type="radio" name="therapy-option" value="物療なし" tabindex="8">物療なし</label>
+        <label for="memo-input"><strong>メモ:</strong></label>
+        <input id="memo-input" type="text" placeholder="メモ" tabindex="9">
+        <button id="clear-button" onclick="clearInputs()" tabindex="10">クリア</button>
+      </div>
+      <div class="input-row" id="data-load-row">
+        <div style="display:flex;gap:10px;align-items:center">
+          <button id="data-load-button" tabindex="11">データ読み込み</button>
+          <span id="file-name-display">
+            <span id="reservations-display"><strong>Reservations:</strong><span id="reservations-file-name"> 未読み込み</span></span>
+            <span id="patients-display"><strong>Patients:</strong><span id="patients-file-name"> 未読み込み</span></span>
+          </span>
+          <button id="toggle-save-load-button" onclick="toggleSaveLoad()">▼</button>
+        </div>
+        <span id="cell-count"></span>
+      </div>
+      <div id="save-load-container">
+        <div id="save-load-buttons">
+          <label>データを読み込むフォルダを指定:</label>
+          <button id="folder-select-button">フォルダを選択</button>
+          <span id="folder-name-display" style="color:var(--muted)"></span>
+        </div>
+      </div>
+      <div class="input-row">
+        <button id="save-and-delete-button" style="display:none" onclick="saveDataAndClear()">データを保存して全削除</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="sort-and-checkbox-container">
+    <button id="sort-button" onclick="sortPatients()" tabindex="21">並べ替える</button>
+    <label><input id="show-completed" type="checkbox" checked onchange="toggleCompletedVisibility()" tabindex="15"> 終了した人を表示</label>
+  </div>
+
+  <div class="therapy-tables-container">
+    <div id="干渉波" class="therapy-table"><button onclick="addPatientToTherapy('干渉波')" tabindex="16">➕️</button><div class="therapy-table-header">干渉波</div><div class="therapy-table-content"></div></div>
+    <div id="ホットパック" class="therapy-table"><button onclick="addPatientToTherapy('ホットパック')" tabindex="17">➕️</button><div class="therapy-table-header">ホットパック</div><div class="therapy-table-content"></div></div>
+    <div id="マイクロ波" class="therapy-table"><button onclick="addPatientToTherapy('マイクロ波')" tabindex="18">➕️</button><div class="therapy-table-header">マイクロ波</div><div class="therapy-table-content"></div></div>
+    <div id="ウォーターベッド" class="therapy-table"><button onclick="addPatientToTherapy('ウォーターベッド')" tabindex="19">➕️</button><div class="therapy-table-header">ウォーターベッド</div><div class="therapy-table-content"></div></div>
+    <div id="バイブラバス" class="therapy-table"><button onclick="addPatientToTherapy('バイブラバス')" tabindex="20">➕️</button><div class="therapy-table-header">バイブラバス</div><div class="therapy-table-content"></div></div>
+    <!-- ▼▼ 追加：低周波 ▼▼ -->
+    <div id="低周波" class="therapy-table"><button onclick="addPatientToTherapy('低周波')">➕️</button><div class="therapy-table-header">低周波</div><div class="therapy-table-content"></div></div>
+    <!-- ▲▲ 追加ここまで ▲▲ -->
+    <div id="物療なし" class="therapy-table"><button onclick="addPatientToTherapy('物療なし')" tabindex="22">➕️</button><div class="therapy-table-header">物療なし</div><div class="therapy-table-content"></div></div>
+  </div>
+
+  <div id="error-message"></div>
+
+  <div id="context-menu" class="context-menu">
+    <ul>
+      <li onclick="changeColor('whitesmoke')">⚪️　無印</li>
+      <li onclick="changeColor('khaki')">🟡　物療中</li>
+      <li onclick="changeColor('lightblue')">🔵　PT/OT</li>
+      <li onclick="changeColor('darkgray')">⚫️　すべて終了</li>
+      <li class="menu-separator"></li>
+      <li onclick="markAsCompleted('物')">✔️　物療済み</li>
+      <li onclick="markAsCompleted('PT/OT')">✔️　PT/OT済み</li>
+      <li class="menu-separator"></li>
+      <li onclick="updateTherapyValue('物療：先')">✏️　物療：先</li>
+      <li onclick="updateTherapyValue('物療：後')">✏️　物療：後</li>
+      <li onclick="updateTherapyValue('物療のみ')">✏️　物療のみ</li>
+      <li onclick="updateTherapyValue('物療なし')">✏️　物療なし</li>
+      <li class="menu-separator"></li>
+      <li onclick="editMemo()">📝　メモを編集</li>
+      <li onclick="deleteEntry()">❌️　削除</li>
+    </ul>
+  </div>
+
+  <script>
+    /* ===== ユーティリティ ===== */
+    const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
+    const show=(el,yes=true)=>el.style.display=yes?'block':'none';
+    const on=(el,ev,fn)=>el.addEventListener(ev,fn);
+    let currentEntry=null,reservationsData=null,patientsData=null,reservationsFileName='',patientsFileName='',columnIndex={};
+    const reqCols=["患者ID","名前","担当","物療項目","物療部位","性別"];
+    const error=(m)=>{const e=$("#error-message");e.textContent=m;show(e,true);};
+
+    /* ===== 同一IDハイライト ===== */
+    function highlightSameID(id){$$('.patient-entry.selected').forEach(e=>e.classList.remove('selected'));$$('.patient-entry').forEach(e=>{if(e.dataset.id===id)e.classList.add('selected');});}
+
+    /* ===== IndexedDB（フォルダ記憶） ===== */
+    const initDB=()=>new Promise((res,rej)=>{const r=indexedDB.open("folderDB",1);r.onupgradeneeded=e=>e.target.result.createObjectStore("handles",{keyPath:"key"});r.onsuccess=e=>res(e.target.result);r.onerror=e=>rej(e.target.error);});
+    const saveDirectoryHandle=async(h)=>{const db=await initDB();return new Promise((res,rej)=>{const t=db.transaction("handles","readwrite").objectStore("handles").put({key:"folderHandle",handle:h});t.onsuccess=()=>res();t.onerror=e=>rej(e.target.error);});};
+    const getDirectoryHandleFromDB=async()=>{const db=await initDB();return new Promise((res,rej)=>{const t=db.transaction("handles","readonly").objectStore("handles").get("folderHandle");t.onsuccess=()=>res(t.result?t.result.handle:null);t.onerror=e=>rej(e.target.error);});};
+    async function verifyPermission(handle,mode='read'){if(!handle)return false;if(localStorage.getItem('fsPermissionGranted')==='true')return true;const o={mode};if(await handle.queryPermission(o)==='granted'){localStorage.setItem('fsPermissionGranted','true');return true}if(await handle.requestPermission(o)==='granted'){localStorage.setItem('fsPermissionGranted','true');return true}return false}
+
+    /* ===== CSV読み込み ===== */
+    function updateCellCount(){$("#cell-count").textContent=`（${$$('.therapy-table-content .patient-entry').length}）`;}
+    function loadCSVFile(file){
+      const rd=new FileReader();
+      rd.onload=e=>{
+        try{
+          const today=new Date(),ymd=`${today.getFullYear()}${String(today.getMonth()+1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}`;
+          if(!file.name.startsWith(ymd)){alert("データは古いデータです。本日のデータを読み込んで下さい");return;}
+          const str=new TextDecoder('shift_jis').decode(e.target.result);
+          const wb=XLSX.read(str,{type:'string'}), ws=wb.Sheets[wb.SheetNames[0]], json=XLSX.utils.sheet_to_json(ws,{header:1}), low=file.name.toLowerCase();
+          if(low.includes('reservations')){reservationsData=json;reservationsFileName=file.name;$("#reservations-file-name").textContent=file.name;}
+          else if(low.includes('patients')){
+            patientsData=json;patientsFileName=file.name;$("#patients-file-name").textContent=file.name;
+            if(!patientsData.length){error('patientsファイルが空です。');return;}
+            columnIndex={};(patientsData[0]||[]).forEach((h,i)=>{if(h)columnIndex[h.trim()]=i;});
+            for(const c of reqCols) if(columnIndex[c]===undefined){error(`patientsファイルに必要なカラム「${c}」がありません。`);return;}
+            const cur=$("#patient-id-input").value.trim(); if(cur) displayPatientInfo(cur);
+          }else{error('無効なファイルです。ファイル名に"reservations"または"patients"を含むCSVファイルを使用してください。');return;}
+          $("#error-message").style.display='none';
+        }catch(err){error('データの読み込みに失敗しました。正しい形式のCSVファイルを使用してください。');console.error(err);}
+      };
+      rd.onerror=()=>error('データの読み込みに失敗しました。');
+      rd.readAsArrayBuffer(file);
+    }
+    const getTodayString=()=>{const t=new Date(),y=t.getFullYear(),m=String(t.getMonth()+1).padStart(2,'0'),d=String(t.getDate()).padStart(2,'0');return `${y}/${m}/${d}`;}
+    function handleIDInput(ev){if(ev.key==="Enter"){displayPatientInfo($("#patient-id-input").value.trim());}}
+    function displayPatientInfo(id){
+      if(!patientsData){alert('csvファイルを読み込んでください');return;}
+      for(const c of reqCols) if(columnIndex[c]===undefined){error(`patientsファイルに必要なカラム「${c}」がありません。`);return;}
+      const p=patientsData.find((row,i)=>i&&String(row[columnIndex["患者ID"]]||'').trim()===id.trim());
+      if(!p){alert('該当する患者が見つかりません');return;}
+      $("#name-input").value=p[columnIndex["名前"]]||''; $("#pt-ot-input").value=p[columnIndex["担当"]]||''; $("#gender-input").value=p[columnIndex["性別"]]||'';
+      $("#menu-display").textContent=String(p[columnIndex["物療項目"]]||'').trim(); $("#body-display").textContent=String(p[columnIndex["物療部位"]]||'').trim();
+      if(reservationsData){
+        const today=getTodayString();
+        const excelSerialDateToJSDate=(s)=>new Date((s-25569)*86400000);
+        const fmt=(d)=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
+        const r=reservationsData.find((row,i)=>{if(!i)return false;const rid=String(row[1]||'').trim();let dt=row[3];if(typeof dt==='number')dt=fmt(excelSerialDateToJSDate(dt));else dt=(typeof dt==='string')?dt.trim():'';return rid===id.trim()&&dt===today;});
+        $("#rehab-start-time").value=r?String(r[4]||'').trim():'';
+      }
+    }
+
+    /* === 表示：2行構成（1行目 時刻 / 2行目 ID+名前） === */
+    function updateNameDisplay(entry){
+      const nameEl=entry.querySelector('.patient-name'); if(!nameEl)return;
+      nameEl.innerHTML="";
+      const main=document.createTextNode(`${entry.dataset.id} ${entry.dataset.name}`);
+      nameEl.appendChild(main);
+      if(entry.style.backgroundColor==='khaki'){
+        const s=document.createElement('span');s.textContent='（物療中）';s.style.color='black';s.style.fontWeight='normal';nameEl.appendChild(s);
+      }else if(entry.style.backgroundColor==='lightblue'){
+        const s=document.createElement('span');s.textContent='（PT/OT中）';s.style.color='black';s.style.fontWeight='normal';nameEl.appendChild(s);
+      }
+    }
+
+    function createPatientEntry(id,name,startTime,ptOt,therapy,memo,gender,timestamp){
+      const e=document.createElement('div'); e.className='patient-entry'; e.dataset.gender=gender; e.dataset.id=id; e.dataset.name=name;
+      e.setAttribute('draggable','true');
+      const ts=timestamp?timestamp:Date.now(); e.setAttribute('data-timestamp',ts);
+      const t=new Date(+ts), hh=t.getHours(), mm=String(t.getMinutes()).padStart(2,'0');
+
+      const tsDiv=document.createElement('div'); tsDiv.className='time-stamp'; tsDiv.textContent=`${hh}:${mm}`; e.appendChild(tsDiv);
+
+      const nameDiv=document.createElement('div'); const span=document.createElement('span'); span.classList.add('patient-name'); span.textContent=`${id} ${name}`;
+      span.style.fontSize='1.15em'; span.style.fontWeight='500';
+      span.style.color= gender==='男性'?'#191970': (gender==='女性'?'#8b0000 ':'#111827');
+      nameDiv.appendChild(span); e.appendChild(nameDiv);
+
+      let therapyDisplay=(therapy==="後")?`<span class="red-bold">物療： ${therapy}</span>`:(therapy==="物療のみ")?`<span class="blue-bold">物療： ${therapy}</span>`:`物療： ${therapy}`;
+      const info=document.createElement('div'); info.innerHTML=`${startTime}　${ptOt}　${therapyDisplay}`; e.appendChild(info);
+
+      const memoDiv=document.createElement('div'); memoDiv.classList.add('memo-div'); memoDiv.textContent=memo||""; e.appendChild(memoDiv);
+
+      e.style.backgroundColor='whitesmoke';
+
+      e.addEventListener('click',()=>{clearInputs();$("#patient-id-input").value=id;displayPatientInfo(id);highlightSameID(id);});
+      e.addEventListener('contextmenu',(ev)=>{ev.preventDefault();showContextMenu(ev,e);});
+      updateNameDisplay(e); return e;
+    }
+
+    function addPatientToTherapy(type){
+      const id=$("#patient-id-input").value.trim(), name=$("#name-input").value, st=$("#rehab-start-time").value, pt=$("#pt-ot-input").value, opt=document.querySelector('input[name="therapy-option"]:checked')?.value||'未選択', memo=$("#memo-input").value||"　", g=$("#gender-input").value;
+      if(!id||!name){alert('患者IDと名前を入力してください。');return;}
+      const entry=createPatientEntry(id,name,st,pt,opt,memo,g);
+      $("#"+type).querySelector('.therapy-table-content').appendChild(entry);
+      clearInputs(); $("#patient-id-input").focus(); saveData(); updateCellCount();
+    }
+
+    /* ===== コンテキストメニュー群 ===== */
+    function showContextMenu(ev,entry){
+      currentEntry=entry; const menu=$("#context-menu"); show(menu,true);
+      let x=ev.pageX,y=ev.pageY,w=menu.offsetWidth,h=menu.offsetHeight,ww=innerWidth,wh=innerHeight;
+      if(x+w>ww)x=ww-w-10; if(y+h>wh)y=wh-h-10; x+=scrollX; y+=scrollY; menu.style.left=`${x}px`; menu.style.top=`${y}px`; ev.stopPropagation();
+    }
+    function changeColor(color){
+      if(!currentEntry)return; currentEntry.style.backgroundColor=color; updateNameDisplay(currentEntry);
+      if(color==='darkgray'&&!$("#show-completed").checked) currentEntry.style.display='none'; else currentEntry.style.display='block';
+      hideContextMenu(); saveData();
+    }
+    function updateTherapyValue(val){
+      if(!currentEntry)return; const info=currentEntry.querySelector('div:nth-child(3)'); if(!info)return;
+      const parts=info.textContent.split('　'); if(parts.length<3)return; const [a,b]=parts; let v=val;
+      if(val==="物療：後") v=`<span class="red-bold">${val}</span>`; else if(val==="物療のみ") v=`<span class="blue-bold">${val}</span>`;
+      info.innerHTML=`${a}　${b}　${v}`; hideContextMenu(); saveData();
+    }
+    function markAsCompleted(type){
+      if(!currentEntry)return; let chk=currentEntry.querySelector('.completed-check');
+      if(!chk){chk=document.createElement('span');chk.className='completed-check';currentEntry.appendChild(chk);chk.textContent=`✔️${type}`;}
+      else{let t=chk.textContent.split(' '); t=t.includes(`✔️${type}`)?t.filter(s=>s!==`✔️${type}`):[...t,`✔️${type}`]; chk.textContent=t.join(' ')||''; if(!chk.textContent)chk.remove();}
+      if(type==='物'||type==='PT/OT'){currentEntry.style.backgroundColor='whitesmoke';updateNameDisplay(currentEntry);}
+      hideContextMenu(); saveData();
+    }
+    function editMemo(){if(!currentEntry)return; const m=currentEntry.querySelector('.memo-div'), n=prompt("メモを編集:",m.textContent); if(n!==null)m.textContent=n; hideContextMenu(); saveData();}
+    function deleteEntry(){if(!currentEntry)return; if(confirm("削除しますか？")){currentEntry.remove(); saveData(); updateCellCount();} hideContextMenu();}
+    function hideContextMenu(){show($("#context-menu"),false)}
+    on(document.body,'click',e=>{if(!e.target.closest('.context-menu'))hideContextMenu();});
+
+    /* ===== 入出力・状態 ===== */
+    function clearInputs(){
+      $("#patient-id-input").value='';$("#name-input").value='';$("#rehab-start-time").value='';$("#pt-ot-input").value='';$("#gender-input").value='';
+      document.querySelectorAll('input[name="therapy-option"]').forEach(r=>r.checked=false);$("#memo-input").value='';
+      document.querySelector('input[name="therapy-option"][value="先"]').checked=true;$("#menu-display").textContent='物療項目';$("#body-display").textContent='';
+    }
+    function saveData(){
+      const data=[];
+      $$('.therapy-table').forEach(t=>{
+        const list=t.querySelector('.therapy-table-content').querySelectorAll('.patient-entry');
+        const rows=[];
+        list.forEach(e=>{
+          const info=e.querySelector('div:nth-child(3)')?.textContent||'';
+          const [start,pt,ther]=info.split('　');
+          rows.push({
+            id:e.dataset.id,name:e.dataset.name,gender:e.dataset.gender,
+            startTime:start||'',ptOt:pt||'',
+            therapy:ther?ther.replace('物療： ',''):'',memo:e.querySelector('.memo-div').textContent,
+            backgroundColor:e.style.backgroundColor,checkMark:e.querySelector('.completed-check')?.textContent||'',
+            timestamp:e.getAttribute('data-timestamp')
+          });
+        });
+        data.push({tableId:t.id,entries:rows});
+      });
+      localStorage.setItem('therapyData',JSON.stringify(data));
+    }
+    function sortPatients(){
+      $$('.therapy-table-content').forEach(c=>{
+        const arr=[...c.querySelectorAll('.patient-entry')];
+        arr.sort((a,b)=>{
+          const order={khaki:1,lightblue:2,whitesmoke:3,darkgray:4}, ca=a.style.backgroundColor,cb=b.style.backgroundColor;
+          if(ca===cb){return (+a.getAttribute('data-timestamp'))-(+b.getAttribute('data-timestamp'));} 
+          return (order[ca]||5)-(order[cb]||5);
+        });
+        arr.forEach(e=>c.appendChild(e));
+      });
+      saveData(); updateCellCount();
+    }
+    function toggleCompletedVisibility(){
+      const on=$("#show-completed").checked;
+      $$('.therapy-table-content .patient-entry').forEach(e=>{
+        const c=getComputedStyle(e).backgroundColor;
+        if(c==='rgb(169, 169, 169)') e.style.display=on?'block':'none';
+      });
+      saveData();
+    }
+    on($("#patient-id-input"),'input',()=>{$("#rehab-start-time").value='';});
+
+    function toggleSaveLoad(){
+      const box=$("#save-load-container"),btn=$("#toggle-save-load-button"),del=$("#save-and-delete-button");
+      const opened=(box.style.display==='flex');
+      box.style.display=opened?'none':'flex'; btn.textContent=opened?'▼':'▲'; del.style.display=opened?'none':'block';
+    }
+
+    /* ===== ドラッグ&ドロップ（CSV と 内部DnDの判別） ===== */
+    function isFileDragEvent(e){
+      const types=e.dataTransfer?.types;
+      return types && Array.from(types).includes('Files');
+    }
+    function handleDragOver(e){
+      if(isFileDragEvent(e)){ e.preventDefault(); e.dataTransfer.dropEffect='copy'; }
+    }
+    function handleDrop(e){
+      if(!isFileDragEvent(e)) return;
+      e.preventDefault();
+      const f=e.dataTransfer.files[0]; if(!f)return;
+      if(f.name.toLowerCase().endsWith('.csv')) loadCSVFile(f);
+      else error('無効なファイル形式です。ファイル名に"reservations"または"patients"を含むCSVファイルを使用してください。');
+    }
+
+    /* ===== FLIP: 直前位置を記録 & 差分をアニメーション ===== */
+    function snapshotEls(containers){
+      const map=new Map();
+      containers.forEach(c=>{
+        if(!c) return;
+        c.querySelectorAll('.patient-entry:not(.dragging)').forEach(el=>{
+          map.set(el, el.getBoundingClientRect());
+        });
+      });
+      return map;
+    }
+    function flipAnimate(prevMap){
+      prevMap.forEach((first, el)=>{
+        const last=el.getBoundingClientRect();
+        const dx=first.left-last.left;
+        const dy=first.top -last.top;
+        if(dx||dy){
+          el.style.transition='none';
+          el.style.transform=`translate(${dx}px, ${dy}px)`;
+          void el.offsetWidth;
+          requestAnimationFrame(()=>{
+            el.style.transition='transform 180ms ease';
+            el.style.transform='';
+          });
+        }
+      });
+    }
+
+    /* ====== エントリのドラッグ&ドロップ ====== */
+    function initDragAndDrop(){
+      document.addEventListener('dragstart',(e)=>{
+        const el=e.target.closest('.patient-entry');
+        if(!el) return;
+        e.dataTransfer.effectAllowed='move';
+        e.dataTransfer.setData('text/plain', el.dataset.id || 'drag');
+        requestAnimationFrame(()=> el.classList.add('dragging'));
+      });
+
+      document.addEventListener('dragend',(e)=>{
+        const el=e.target.closest('.patient-entry');
+        if(!el) return;
+        el.classList.remove('dragging');
+        saveData(); updateCellCount();
+      });
+
+      $$('.therapy-table-content').forEach(container=>{
+        container.addEventListener('dragover',(e)=>{
+          const dragging=document.querySelector('.patient-entry.dragging');
+          if(!dragging) return;
+          e.preventDefault();
+
+          const fromContainer=dragging.parentElement;
+          const afterEl=getDragAfterElement(container, e.clientY);
+
+          const sameContainer=(container===fromContainer);
+          const atEnd=(afterEl==null);
+          const noChange = sameContainer && (
+            (atEnd && dragging===container.lastElementChild) ||
+            (afterEl===dragging.nextElementSibling)
+          );
+          if(noChange) return;
+
+          const prev=snapshotEls([fromContainer, container]);
+
+          if(afterEl==null) container.appendChild(dragging);
+          else container.insertBefore(dragging, afterEl);
+
+          flipAnimate(prev);
+        });
+
+        container.addEventListener('drop',(e)=>{
+          const dragging=document.querySelector('.patient-entry.dragging');
+          if(!dragging) return;
+          e.preventDefault();
+          saveData(); updateCellCount();
+        });
+      });
+    }
+
+    function getDragAfterElement(container, y){
+      const els=[...container.querySelectorAll('.patient-entry:not(.dragging)')];
+      let closest={offset:Number.NEGATIVE_INFINITY, element:null};
+      for(const child of els){
+        const box=child.getBoundingClientRect();
+        const offset=y - box.top - box.height/2;
+        if(offset<0 && offset>closest.offset){ closest={offset, element:child}; }
+      }
+      return closest.element;
+    }
+
+    on($("#data-load-button"),'click',async()=>{
+      async function loadFrom(dir){
+        let r=null,p=null;
+        for await(const ent of dir.values()){
+          if(ent.kind==='file'){
+            const f=await ent.getFile(), n=f.name.toLowerCase();
+            if(n.includes("reservations")){if(!r||f.lastModified>r.lastModified)r=f;}
+            else if(n.includes("patients")){if(!p||f.lastModified>p.lastModified)p=f;}
+          }
+        }
+        if(!r||!p) throw new Error("必要なCSVファイルが見つかりません");
+        loadCSVFile(r); loadCSVFile(p);
+      }
+      async function attempt(){
+        let h=await getDirectoryHandleFromDB();
+        if(!h){
+          if(!window.showDirectoryPicker){alert("このブラウザはフォルダ選択に対応していません");return;}
+          h=await window.showDirectoryPicker(); await saveDirectoryHandle(h); $("#folder-name-display").textContent=h.name; localStorage.setItem('fsPermissionGranted','false');
+        }
+        if(!await verifyPermission(h,'read')){alert("フォルダへのアクセス許可が得られていません。再度フォルダを選択してください。");return;}
+        await loadFrom(h);
+      }
+      try{await attempt();}
+      catch(e){
+        console.error(e);
+        try{
+          const nh=await window.showDirectoryPicker(); await saveDirectoryHandle(nh);
+          $("#folder-name-display").textContent=nh.name; localStorage.setItem('fsPermissionGranted','false'); await loadFrom(nh);
+        }catch(err){console.error("フォルダ選択中にエラーが発生しました",err);}
+      }
+    });
+
+    on($("#folder-select-button"),'click',async()=>{
+      if(!window.showDirectoryPicker){error("このブラウザはフォルダ選択に対応していません");return;}
+      try{
+        const h=await window.showDirectoryPicker(); await saveDirectoryHandle(h);
+        $("#folder-name-display").textContent=h.name; localStorage.setItem('fsPermissionGranted','false');
+      }catch(e){console.error(e); error("フォルダの選択に失敗しました");}
+    });
+
+    window.onload=async()=>{
+      ['reservationsData','patientsData','reservationsFileName','patientsFileName'].forEach(k=>localStorage.removeItem(k));
+      reservationsData=patientsData=null; reservationsFileName=patientsFileName='';
+      $("#reservations-file-name").textContent=' 未読み込み'; $("#patients-file-name").textContent=' 未読み込み';
+
+      const saved=localStorage.getItem('therapyData');
+      if(saved){
+        const data=JSON.parse(saved); const tables=$$('.therapy-table');
+        data.forEach(t=>{
+          const el=[...tables].find(x=>x.id===t.tableId); if(!el)return;
+          const c=el.querySelector('.therapy-table-content'); c.innerHTML='';
+          t.entries.forEach(d=>{
+            const e=createPatientEntry(d.id,d.name,d.startTime,d.ptOt,d.therapy,d.memo,d.gender,d.timestamp);
+            e.style.backgroundColor=d.backgroundColor; updateNameDisplay(e);
+            if(d.checkMark){const cm=document.createElement('span'); cm.className='completed-check'; cm.textContent=d.checkMark; e.appendChild(cm);}
+            c.appendChild(e);
+          });
+        });
+      }
+      try{
+        const h=await getDirectoryHandleFromDB();
+        if(h){ if(await verifyPermission(h,'read')) $("#folder-name-display").textContent=h.name;
+              else $("#folder-name-display").textContent=h.name+"（アクセス許可要確認）"; }
+      }catch(e){console.error(e);}
+      initDragAndDrop();
+      updateCellCount();
+    };
+
+    async function saveDataAndClear(){
+      if(!confirm("\n⭐️注意\n表のデータをファイルに保存して、表の内容を全て削除しますが、よろしいですか？\n"))return;
+      const rows=[["テーブル","患者ID","名前","性別","リハビリ開始時間","担当","物療","メモ","背景色","チェックマーク"]];
+      $$('.therapy-table').forEach(t=>{
+        const id=t.id;
+        t.querySelectorAll('.therapy-table-content .patient-entry').forEach(e=>{
+          const info=e.querySelector('div:nth-child(3)')?.textContent||"";
+          const ps=info.split('　');
+          rows.push([id,e.dataset.id,e.dataset.name,e.dataset.gender,ps[0]||"",ps[1]||"", (ps[2]?ps[2].replace('物療： ',''):""), e.querySelector('.memo-div').textContent,e.style.backgroundColor,e.querySelector('.completed-check')?e.querySelector('.completed-check').textContent:""]);
+        });
+      });
+      const csv="\uFEFF"+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(",")).join("\n");
+      let dir;
+      try{
+        dir=await getDirectoryHandleFromDB();
+        if(!dir){alert("保存するフォルダが選択されていません。先に「フォルダを選択」してください。");return;}
+      }catch(e){console.error(e);alert("フォルダの取得に失敗しました。");return;}
+      const d=new Date(), fn=`物療データ_${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}_${d.getHours()}-${d.getMinutes()}-${d.getSeconds()}.csv`;
+      try{
+        const fh=await dir.getFileHandle(fn,{create:true}); const w=await fh.createWritable(); await w.write(csv); await w.close();
+        alert("データを保存しました: "+fn);
+      }catch(e){console.error(e);alert("ファイルの保存に失敗しました");return;}
+      $$('.therapy-table-content').forEach(c=>c.innerHTML=""); localStorage.removeItem('therapyData'); updateCellCount();
+    }
+  </script>
+</body>
+</html>
